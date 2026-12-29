@@ -40,6 +40,7 @@ export function drawStringLights(ctx, time, yBase = 48, sag = 24, count = 20) {
 }
 
 function getPoseIndex(f) {
+  const id = f.def.id;
   switch (f.state) {
     case 'idle':
     case 'crouch':
@@ -54,9 +55,22 @@ function getPoseIndex(f) {
     case 'attackHeavy':
       return f.stateTimer < 5 ? 1 : 3;
     case 'special':
-      return f.stateTimer < 6 ? 2 : 3;
+      // Match every fighter's physical move instead of everyone kicking!
+      if (id === 'franco' || id === 'franquito' || id === 'eze') {
+        return f.stateTimer < 5 ? 0 : 3; // Dedicated beard-roar, capacitor-throw & mate-throw poses!
+      }
+      if (id === 'chane') {
+        return f.stateTimer < 5 ? 2 : 3; // Dedicated MacBook swing!
+      }
+      // Facundo (</>), Julito (hammer), Alfre (folder), Luquitas (cable whip): forward arm thrust!
+      return f.stateTimer < 5 ? 0 : 2;
     case 'super':
-      return f.def.id === 'chane' && f.stateTimer < 20 ? 4 : 3;
+      if (id === 'chane') return f.stateTimer < 20 ? 4 : 3;
+      if (id === 'julito') return Math.floor(f.animTimer / 4) % 2 === 0 ? 1 : 2;
+      if (id === 'franco') return f.stateTimer < 16 ? 0 : 3;
+      if (id === 'alfre') return Math.floor(f.animTimer / 6) % 2 === 0 ? 0 : 2;
+      if (id === 'luquitas' || id === 'facundo') return 2;
+      return 3; // Franquito & Eze throwing poses
     case 'jump':
       return 4;
     case 'block':
@@ -232,6 +246,14 @@ export class GameRenderer {
       if (f.stateTimer >= 5 && f.stateTimer < 16) {
         scaleX = f.facing * hScale * 1.12;
         rot = f.facing * 0.06;
+      }
+    } else if (f.state === 'special') {
+      // Snappy windup tilt -> forward lunge release!
+      if (f.stateTimer < 5) {
+        rot = -f.facing * 0.07;
+      } else if (f.stateTimer < 14) {
+        rot = f.facing * 0.06;
+        scaleX = f.facing * hScale * 1.05;
       }
     } else if (f.state === 'block') {
       scaleX = f.facing * hScale * 0.94;
@@ -557,15 +579,23 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    // Hazy vape mist around slowed fighter
+    // Soft realistic translucent vape mist around slowed fighter
     if (f.slowTimer > 0) {
       ctx.save();
-      ctx.globalAlpha = 0.45;
-      ctx.fillStyle = '#d8b4fe';
-      ctx.beginPath();
-      ctx.arc(-18, -90 + Math.sin(time * 0.01) * 8, 22, 0, Math.PI * 2);
-      ctx.arc(16, -70 + Math.cos(time * 0.012) * 8, 18, 0, Math.PI * 2);
-      ctx.fill();
+      const mistA = Math.min(0.42, (f.slowTimer / 45) * 0.42);
+      const drawWisp = (wx, wy, wr) => {
+        const mg = ctx.createRadialGradient(wx, wy, wr * 0.1, wx, wy, wr);
+        mg.addColorStop(0, `rgba(236, 240, 252, ${mistA})`);
+        mg.addColorStop(0.6, `rgba(198, 206, 224, ${mistA * 0.55})`);
+        mg.addColorStop(1, 'rgba(170, 180, 205, 0)');
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      drawWisp(-20, -104 + Math.sin(time * 0.008) * 10, 40);
+      drawWisp(18, -76 + Math.cos(time * 0.009) * 10, 44);
+      drawWisp(0, -138 + Math.sin(time * 0.006) * 8, 32);
       ctx.restore();
     }
 
@@ -841,25 +871,31 @@ export class GameRenderer {
         ctx.fillStyle = '#38bdf8';
         ctx.fillRect(-96, 68, 12, 16);
       } else if (p.kind === 'vapeCloud') {
-        // Massive billowing toxic-lavender dense vape cloud (Franco's Super!)
-        const sway = Math.sin(time * 0.015) * 10;
-        ctx.shadowColor = '#c084fc';
-        ctx.shadowBlur = 28;
-        ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
-        ctx.strokeStyle = '#7e22ce';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(-55, sway, 48, 0, Math.PI * 2);
-        ctx.arc(0, -28 - sway, 62, 0, Math.PI * 2);
-        ctx.arc(58, -4 + sway, 52, 0, Math.PI * 2);
-        ctx.arc(20, 32, 54, 0, Math.PI * 2);
-        ctx.arc(-32, 28, 46, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(192, 132, 252, 0.45)';
-        ctx.beginPath();
-        ctx.arc(8, -6, 44, 0, Math.PI * 2);
-        ctx.fill();
+        // Realistic billowing volumetric vape smoke — ZERO hard outlines!
+        const lifeRatio = Math.max(0, p.life / (p.maxLife || 200));
+        const fade = lifeRatio < 0.25 ? lifeRatio / 0.25 : 1;
+        const puffs = p.puffs || [
+          { ox: -36, oy: 0, r: 58, phase: 0, alpha: 0.4 },
+          { ox: 0, oy: -18, r: 72, phase: 1.4, alpha: 0.45 },
+          { ox: 36, oy: 6, r: 62, phase: 2.8, alpha: 0.38 },
+        ];
+        ctx.save();
+        for (const pf of puffs) {
+          const px = pf.ox + Math.sin(pf.phase + time * 0.003) * 12;
+          const py = pf.oy + Math.cos(pf.phase * 1.2 + time * 0.0025) * 9;
+          const r = Math.min(130, pf.r);
+          const a = pf.alpha * fade;
+          const grad = ctx.createRadialGradient(px - r * 0.12, py - r * 0.18, r * 0.08, px, py, r);
+          grad.addColorStop(0, `rgba(248, 250, 255, ${a})`);
+          grad.addColorStop(0.38, `rgba(214, 222, 238, ${a * 0.72})`);
+          grad.addColorStop(0.72, `rgba(176, 186, 210, ${a * 0.28})`);
+          grad.addColorStop(1, 'rgba(150, 162, 190, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(px, py, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
       } else if (p.kind === 'cable') {
         // Electric-blue coiled UTP CAT6 cable with glowing RJ45 spark tip!
         ctx.shadowColor = '#60a5fa';
@@ -1326,6 +1362,59 @@ export class GameRenderer {
 
     drawSuperBar(f1, 46, false);
     drawSuperBar(f2, 1280 - 46 - (3 * 92 + 2 * 6), true);
+
+    // FACUNDO: Full-screen translucent BSOD (¡PANTALLAZO AZUL!) crash takeover!
+    if (combat.bsodOverlay) {
+      const b = combat.bsodOverlay;
+      const alpha = b.timer < 8 ? b.timer / 8 : 1;
+      ctx.save();
+      ctx.globalAlpha = 0.78 * alpha;
+      ctx.fillStyle = '#0047c7';
+      ctx.fillRect(0, 0, 1280, 720);
+
+      // Glitch scanline tears flickering across screen
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      for (let i = 0; i < 6; i++) {
+        const gy = ((Math.floor(time * 0.4) + i * 119) % 700);
+        ctx.fillRect(0, gy, 1280, 3 + (i % 3) * 2);
+      }
+
+      ctx.globalAlpha = 0.94 * alpha;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 124px "Chakra Petch", monospace';
+      ctx.fillText(':(', 110, 210);
+
+      ctx.font = '700 32px "Chakra Petch", sans-serif';
+      ctx.fillText('UPSO_OS encontró un problema crítico y necesita reiniciar.', 110, 280);
+      ctx.font = '600 22px monospace';
+      ctx.fillStyle = '#dbeafe';
+      ctx.fillText('STOP_CODE: FACUNDO_CRITICAL_EXCEPTION (0x00000404)', 110, 326);
+      ctx.fillText(`VOLCANDO HP DEL RIVAL... ${b.progress}% completado`, 110, 372);
+
+      // Live crashing progress bar
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(110, 398, 460, 18);
+      ctx.fillStyle = '#38e8ff';
+      ctx.fillRect(110, 398, (460 * b.progress) / 100, 18);
+
+      // Retro pixel QR error block
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(110, 444, 72, 72);
+      ctx.fillStyle = '#0047c7';
+      for (let qy = 0; qy < 6; qy++) {
+        for (let qx = 0; qx < 6; qx++) {
+          if ((qx * 7 + qy * 13 + Math.floor(time / 90)) % 3 === 0) {
+            ctx.fillRect(116 + qx * 10, 450 + qy * 10, 8, 8);
+          }
+        }
+      }
+      ctx.fillStyle = '#e0f2fe';
+      ctx.font = '600 16px monospace';
+      ctx.fillText('Si ves esta pantalla, ya perdiste el round.', 202, 476);
+      ctx.fillText('Culpable: facundo.exe --sin-tests', 202, 504);
+      ctx.restore();
+    }
 
     // Super Cinematic Freeze Banner
     if (combat.superBanner) {

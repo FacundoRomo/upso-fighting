@@ -231,6 +231,15 @@ class SoundEngine {
     this._noise(0.09, 1800, 0.14, 0.05);
   }
 
+  bsodCrash() {
+    // Retro Windows critical error buzz + glitch stutter + crash tone
+    this._tone(110, 62, 0.42, 'sawtooth', 0.34, 0);
+    this._tone(880, 440, 0.12, 'square', 0.22, 0.02);
+    this._tone(620, 210, 0.16, 'square', 0.22, 0.12);
+    this._noise(0.16, 1800, 0.26, 0.06);
+    this._tone(74, 48, 0.48, 'triangle', 0.3, 0.22);
+  }
+
   startBgm(mode) {
     this.bgmMode = mode;
     if (this.bgmTimer) {

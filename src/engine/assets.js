@@ -28,14 +28,14 @@ export class AssetStore {
 
     tasks.push({
       key: 'titleBg',
-      src: './assets/title-bg.png',
+      src: './assets/title-bg.png?v=10',
       assign: (img) => (this.titleBg = img),
     });
 
     for (const s of STAGES) {
       tasks.push({
         key: `stage:${s.id}`,
-        src: `${s.image}?v=9`,
+        src: `${s.image}?v=10`,
         assign: (img) => (this.stages[s.id] = img),
       });
     }
@@ -43,12 +43,12 @@ export class AssetStore {
     for (const f of FIGHTERS) {
       tasks.push({
         key: `portrait:${f.id}`,
-        src: `./assets/portraits/${f.id}.png?v=9`,
+        src: `./assets/portraits/${f.id}.png?v=10`,
         assign: (img) => (this.portraits[f.id] = img),
       });
       tasks.push({
         key: `sprite:${f.id}`,
-        src: `./assets/sprites/${f.id}.png?v=9`,
+        src: `./assets/sprites/${f.id}.png?v=10`,
         assign: (img) => (this.sprites[f.id] = img),
       });
     }

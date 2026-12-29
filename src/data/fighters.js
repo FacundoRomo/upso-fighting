@@ -31,12 +31,12 @@ export const FIGHTERS = [
       label: '</>',
     },
     superMove: {
-      name: '¡GIT PUSH --FORCE!',
-      type: 'gitForce',
-      damage: 300,
-      hits: 5,
-      color: '#38e8ff',
-      accent: '#4ade80',
+      name: '¡PANTALLAZO AZUL!',
+      type: 'bsod',
+      damage: 315,
+      hits: 4,
+      color: '#0066ff',
+      accent: '#38e8ff',
     },
     quotes: {
       intro: [
@@ -45,7 +45,7 @@ export const FIGHTERS = [
         '¿Hacemos git revert de esa cara?',
       ],
       special: ['¡Onda de código!', '¡Fix en caliente!', '¡Commit directo!'],
-      super: ['¡GIT PUSH --FORCE!', '¡PISANDO MAIN SIN MIEDO!'],
+      super: ['¡PANTALLAZO AZUL!', '¡ERROR CRÍTICO EN PRODUCCIÓN!'],
       hurt: ['¡Che, se rompió el build!', '¡Rollback, rollback!'],
       victory: [
         'Cero bugs, pura técnica.',

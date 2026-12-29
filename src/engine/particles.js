@@ -241,19 +241,19 @@ export class ParticleSystem {
   }
 
   spawnVapePuffs(x, y) {
-    const colors = ['rgba(241, 245, 249, 0.78)', 'rgba(216, 180, 254, 0.65)', 'rgba(196, 181, 253, 0.55)'];
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 8; i++) {
       this.particles.push({
-        x: x + (Math.random() - 0.5) * 64,
-        y: y + (Math.random() - 0.5) * 44,
-        vx: (Math.random() - 0.5) * 2.2,
-        vy: -0.9 - Math.random() * 2.0,
-        life: 32 + Math.floor(Math.random() * 20),
-        maxLife: 52,
-        size: 14 + Math.random() * 16,
-        color: colors[i % colors.length],
-        gravity: -0.02,
-        shape: 'square',
+        x: x + (Math.random() - 0.5) * 34,
+        y: y + (Math.random() - 0.5) * 24,
+        vx: (Math.random() - 0.5) * 1.8,
+        vy: -0.7 - Math.random() * 1.6,
+        life: 38 + Math.floor(Math.random() * 24),
+        maxLife: 62,
+        size: 16 + Math.random() * 18,
+        grow: 0.7 + Math.random() * 0.65,
+        color: i % 3 === 0 ? '236, 240, 250' : '208, 214, 232',
+        gravity: -0.015,
+        shape: 'smoke',
       });
     }
   }
@@ -314,6 +314,10 @@ export class ParticleSystem {
       p.x += p.vx * dtScale;
       p.y += p.vy * dtScale;
       p.vy += p.gravity * dtScale;
+      if (p.shape === 'smoke') {
+        p.size += (p.grow || 0.75) * dtScale;
+        p.vx *= 0.985;
+      }
       p.life -= dtScale;
       if (p.life <= 0) {
         this.particles.splice(i, 1);
@@ -365,7 +369,18 @@ export class ParticleSystem {
     for (const p of this.particles) {
       const ratio = Math.max(0, p.life / p.maxLife);
       ctx.globalAlpha = ratio;
-      if (p.shape === 'square') {
+      if (p.shape === 'smoke') {
+        const alpha = Math.sin(ratio * Math.PI) * 0.42;
+        const r = p.size;
+        const grad = ctx.createRadialGradient(p.x, p.y, r * 0.08, p.x, p.y, r);
+        grad.addColorStop(0, `rgba(246, 248, 255, ${alpha})`);
+        grad.addColorStop(0.48, `rgba(${p.color}, ${alpha * 0.65})`);
+        grad.addColorStop(1, `rgba(170, 180, 205, 0)`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (p.shape === 'square') {
         const s = Math.max(2, Math.round(p.size * (0.4 + ratio * 0.6)));
         ctx.fillStyle = p.color;
         ctx.fillRect(Math.round(p.x - s / 2), Math.round(p.y - s / 2), s, s);

@@ -103,6 +103,7 @@ export class CombatEngine {
     this.shake = 0;
     this.superFreeze = 0;
     this.superBanner = null; // { fighter, timer, maxTimer }
+    this.bsodOverlay = null; // { timer, maxTimer, progress, attackerSlot }
     this.flashScreen = 0;
     this.koSlowMo = 0;
     this.roundPhase = 'intro'; // 'intro' | 'fight' | 'ko' | 'timeout' | 'over'
@@ -117,6 +118,7 @@ export class CombatEngine {
     this.shake = 0;
     this.superFreeze = 0;
     this.superBanner = null;
+    this.bsodOverlay = null;
     this.flashScreen = 0;
     this.koSlowMo = 0;
     this.infiniteTimer = infinite;
@@ -367,7 +369,7 @@ export class CombatEngine {
       kind === 'gitTerminal'
         ? 220
         : kind === 'vapeCloud'
-        ? 210
+        ? 240
         : isSuperWave
         ? 158
         : kind === 'water'
@@ -390,6 +392,20 @@ export class CombatEngine {
         ? 46
         : 48;
 
+    const puffs =
+      kind === 'vapeCloud'
+        ? Array.from({ length: 26 }, (_, k) => ({
+            ox: (Math.random() - 0.5) * 44,
+            oy: (Math.random() - 0.5) * 32,
+            r: 18 + Math.random() * 20,
+            grow: 0.48 + Math.random() * 0.52,
+            vx: (Math.random() - 0.5) * 0.9,
+            vy: -0.25 - Math.random() * 0.55,
+            phase: k * 0.7 + Math.random() * Math.PI,
+            alpha: 0.24 + Math.random() * 0.22,
+          }))
+        : null;
+
     this.projectiles.push({
       ownerSlot: f.slot,
       kind,
@@ -405,7 +421,8 @@ export class CombatEngine {
       color: sp.color,
       accent: sp.accent || '#ffffff',
       label: sp.label || '',
-      life: kind === 'vapeCloud' ? 185 : isSuperWave ? 130 : kind === 'capacitor' ? 68 : 140,
+      life: kind === 'vapeCloud' ? 200 : isSuperWave ? 130 : kind === 'capacitor' ? 68 : 140,
+      maxLife: kind === 'vapeCloud' ? 200 : isSuperWave ? 130 : kind === 'capacitor' ? 68 : 140,
       hitDone: false,
       multiHit: isSuperWave && kind !== 'capacitor' && kind !== 'workPaper',
       hitCooldown: 0,
@@ -417,6 +434,7 @@ export class CombatEngine {
       explosive: kind === 'capacitor',
       knockXOverride: override?.knockX,
       slowOnHit: kind === 'vapeCloud',
+      puffs,
     });
     if (kind === 'macbook' || kind === 'hammer') {
       this.audio.macClang();
@@ -828,48 +846,67 @@ export class CombatEngine {
     const id = f.def.id;
 
     if (id === 'facundo') {
-      // Giant GIT PUSH --FORCE terminal window crushing & shoving rival to the edge!
-      if (f.stateTimer >= 6 && !f.attackHit) {
-        f.attackHit = true;
-        this._spawnProjectile(f, {
-          projectileKind: 'gitTerminal',
-          speed: 13.5,
-          damage: Math.round(sm.damage / 3.4),
-          chip: 24,
-          color: sm.color,
-          accent: sm.accent,
-          knockX: 16.5,
-          isSuper: true,
-        });
-        this.particles.spawnCallout(f.x + f.facing * 90, f.y - 210, '$ git push --force', '#4ade80', 24);
-        this.shake = 18;
+      // Full-screen retro Windows BSOD crash: ¡PANTALLAZO AZUL!
+      if (f.stateTimer >= 2 && !this.bsodOverlay) {
+        this.bsodOverlay = { timer: 48, maxTimer: 48, progress: 0, attackerSlot: f.slot };
+        this.audio.bsodCrash();
+        this.shake = 16;
       }
-      if (f.stateTimer >= 42) {
+      const hitFrames = [8, 17, 26, 35];
+      const msgs = ['¡SEGFAULT!', '¡NULL POINTER!', '¡404 HP NOT FOUND!', '¡FATAL ERROR!'];
+      if (f.superHitsDone < hitFrames.length && f.stateTimer >= hitFrames[f.superHitsDone]) {
+        const idx = f.superHitsDone++;
+        const isFinal = f.superHitsDone === hitFrames.length;
+        this.shake = isFinal ? 22 : 10;
+        this.flashScreen = isFinal ? 12 : 4;
+        if (opp.state !== 'ko') {
+          this.particles.spawnElectricSparks(opp.x, opp.y - 110);
+          this.particles.spawnCallout(opp.x, opp.y - 195, msgs[idx], idx % 2 === 0 ? '#38e8ff' : '#ffffff', 25);
+          this._applyDamage(
+            f,
+            opp,
+            Math.round(sm.damage / sm.hits),
+            18,
+            isFinal ? 14 : 2.5,
+            isFinal ? -10 : 0,
+            isFinal ? 30 : 18,
+            12,
+            isFinal ? 10 : 4,
+            isFinal ? 20 : 8,
+            true,
+            opp.x,
+            opp.y - 110
+          );
+        }
+      }
+      if (f.stateTimer >= 48) {
         f.state = 'idle';
         f.superActive = false;
       }
     } else if (id === 'franco') {
-      // Franco takes a huge vape puff and exhales a giant dense slowing vapor cloud!
+      // Franco takes a huge vape puff and exhales a realistic billowing slowing vapor cloud!
       if (f.stateTimer < 2) {
         this.audio.vapePuff();
       }
-      if (f.stateTimer < 16 && Math.floor(f.stateTimer) % 4 === 0) {
-        this.particles.spawnVapePuffs(f.x + f.facing * 26, f.y - 135);
+      if (f.stateTimer < 16 && Math.floor(f.stateTimer) % 3 === 0) {
+        this.particles.spawnVapePuffs(f.x + f.facing * 26, f.y - 138);
       }
       if (f.stateTimer >= 16 && !f.attackHit) {
         f.attackHit = true;
         this._spawnProjectile(f, {
           projectileKind: 'vapeCloud',
-          speed: 7.4,
+          x: f.x + f.facing * 42,
+          y: f.y - 140,
+          speed: 9.6,
           damage: Math.round(sm.damage / 4.2),
           chip: 18,
           color: sm.color,
           accent: sm.accent,
           isSuper: true,
         });
-        this.particles.spawnVapePuffs(f.x + f.facing * 75, f.y - 120);
-        this.particles.spawnCallout(f.x + f.facing * 60, f.y - 205, '¡COF COF! LENTO', '#e9d5ff', 24);
-        this.shake = 14;
+        this.particles.spawnVapePuffs(f.x + f.facing * 62, f.y - 130);
+        this.particles.spawnCallout(f.x + f.facing * 60, f.y - 205, '¡COF COF! LENTO', '#e2e8f0', 24);
+        this.shake = 12;
       }
       if (f.stateTimer >= 44) {
         f.state = 'idle';
@@ -1161,6 +1198,17 @@ export class CombatEngine {
       p.x += p.vx * dtScale;
       p.y += p.vy * dtScale;
       p.vy += p.gravity * dtScale;
+      if (p.kind === 'vapeCloud') {
+        p.vx *= 0.978;
+        if (p.puffs) {
+          for (const pf of p.puffs) {
+            pf.ox += pf.vx * dtScale;
+            pf.oy += pf.vy * dtScale;
+            pf.r += pf.grow * dtScale;
+            pf.phase += 0.04 * dtScale;
+          }
+        }
+      }
       p.rot += (p.kind === 'macbook' || p.kind === 'capacitor' ? 0.32 : 0.24) * p.facing * dtScale;
       p.life -= dtScale;
       if (p.hitCooldown > 0) p.hitCooldown -= dtScale;
@@ -1182,8 +1230,9 @@ export class CombatEngine {
         this.particles.spawnDust(p.x, p.floorY, 0, 3);
       }
 
-      if (Math.random() < 0.72) {
-        this.particles.spawnTrail(p.x, p.y, p.color, 1);
+      if (Math.random() < (p.kind === 'vapeCloud' ? 0.45 : 0.72)) {
+        if (p.kind === 'vapeCloud') this.particles.spawnVapePuffs(p.x, p.y);
+        else this.particles.spawnTrail(p.x, p.y, p.color, 1);
       }
 
       const pRect = { x: p.x - p.w / 2, y: p.y - p.h / 2, w: p.w, h: p.h };
@@ -1243,6 +1292,15 @@ export class CombatEngine {
     if (this.superBanner) {
       this.superBanner.timer--;
       if (this.superBanner.timer <= 0) this.superBanner = null;
+    }
+
+    if (this.bsodOverlay) {
+      this.bsodOverlay.timer--;
+      this.bsodOverlay.progress = Math.min(
+        100,
+        Math.round((1 - this.bsodOverlay.timer / this.bsodOverlay.maxTimer) * 100)
+      );
+      if (this.bsodOverlay.timer <= 0) this.bsodOverlay = null;
     }
 
     if (this.superFreeze > 0) {
