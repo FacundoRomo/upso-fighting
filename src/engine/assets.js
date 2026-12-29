@@ -28,7 +28,7 @@ export class AssetStore {
 
     tasks.push({
       key: 'titleBg',
-      src: './assets/title-bg.png?v=10',
+      src: './assets/title-bg.png?v=11',
       assign: (img) => (this.titleBg = img),
     });
 
