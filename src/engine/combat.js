@@ -66,6 +66,8 @@ export function createFighterState(def, slot, x, floorY) {
     drinkCooldown: 0,
     slowTimer: 0,
     shockTimer: 0,
+    glitchTimer: 0,
+    moveStep: 0,
     afterimages: [],
     quote: pickQuote(def, 'intro', '¡Dale!'),
     quoteTimer: 190,
@@ -89,6 +91,8 @@ export function createFighterState(def, slot, x, floorY) {
     },
     superActive: false,
     superHitsDone: 0,
+    superOriginX: x,
+    superSlamX: x,
     superTargetX: x,
     superTimer: 0,
   };
@@ -145,9 +149,14 @@ export class CombatEngine {
       f.drinkCooldown = 0;
       f.slowTimer = 0;
       f.shockTimer = 0;
+      f.glitchTimer = 0;
+      f.moveStep = 0;
       f.afterimages = [];
       f.superActive = false;
       f.superHitsDone = 0;
+      f.superOriginX = startX;
+      f.superSlamX = startX;
+      f.superTargetX = startX;
       f.superTimer = 0;
       f.quote = pickQuote(f.def, 'intro', '¡Dale!');
       f.quoteTimer = 180;
@@ -187,9 +196,9 @@ export class CombatEngine {
         const reach = Math.max(48, Math.round(sp.range * ext));
         return {
           x: f.facing > 0 ? f.x + 16 : f.x - 16 - reach,
-          y: f.y - 168,
+          y: sp.type === 'cableWhip' ? f.y - 188 : f.y - 168,
           w: reach,
-          h: 92,
+          h: sp.type === 'cableWhip' ? 112 : 92,
           data: {
             damage: sp.damage,
             chip: sp.chip,
@@ -212,9 +221,13 @@ export class CombatEngine {
     f.stateTimer = 0;
     f.superActive = true;
     f.superHitsDone = 0;
+    f.moveStep = 0;
     f.superTimer = 0;
     f.attackHit = false;
+    f.superOriginX = f.x;
+    f.superSlamX = f.x;
     f.superTargetX = opp.x;
+    f.vx = 0;
     f.quote = pickQuote(f.def, 'super', f.def.superMove.name);
     f.quoteTimer = 130;
 
@@ -365,12 +378,14 @@ export class CombatEngine {
         ? 0.28
         : 0;
 
+    const isLargeSuperWave =
+      isSuperWave && kind !== 'capacitor' && kind !== 'workPaper' && kind !== 'folder';
     const w =
       kind === 'gitTerminal'
         ? 220
         : kind === 'vapeCloud'
         ? 240
-        : isSuperWave
+        : isLargeSuperWave
         ? 158
         : kind === 'water'
         ? 74
@@ -384,7 +399,7 @@ export class CombatEngine {
         ? 195
         : kind === 'vapeCloud'
         ? 175
-        : isSuperWave
+        : isLargeSuperWave
         ? 170
         : kind === 'quake'
         ? 68
@@ -413,6 +428,7 @@ export class CombatEngine {
       y: startY,
       vx: override?.vx ?? f.facing * sp.speed,
       vy,
+      accelX: override?.accelX ?? 0,
       radius: isSuperWave ? 62 : 28,
       w,
       h,
@@ -424,7 +440,9 @@ export class CombatEngine {
       life: kind === 'vapeCloud' ? 200 : isSuperWave ? 130 : kind === 'capacitor' ? 68 : 140,
       maxLife: kind === 'vapeCloud' ? 200 : isSuperWave ? 130 : kind === 'capacitor' ? 68 : 140,
       hitDone: false,
-      multiHit: isSuperWave && kind !== 'capacitor' && kind !== 'workPaper',
+      multiHit: isSuperWave && kind !== 'capacitor' && kind !== 'workPaper' && kind !== 'folder',
+      maxHits: override?.maxHits ?? (kind === 'vapeCloud' ? 5 : kind === 'tsunami' ? 3 : 99),
+      hitsLanded: 0,
       hitCooldown: 0,
       facing: f.facing,
       isSuper: isSuperWave,
@@ -484,6 +502,7 @@ export class CombatEngine {
     if (f.drinkCooldown > 0) f.drinkCooldown -= dtScale;
     if (f.slowTimer > 0) f.slowTimer -= dtScale;
     if (f.shockTimer > 0) f.shockTimer -= dtScale;
+    if (f.glitchTimer > 0) f.glitchTimer -= dtScale;
     if (f.quoteTimer > 0) f.quoteTimer -= dtScale;
     if (f.comboTimer > 0) {
       f.comboTimer -= dtScale;
@@ -675,66 +694,7 @@ export class CombatEngine {
     }
 
     if (f.state === 'special') {
-      const sp = f.def.special;
-      f.stateTimer += dtScale;
-
-      if (sp.type === 'beardWhip' || sp.type === 'cableWhip') {
-        if (!f.attackHit && f.stateTimer >= sp.startup) {
-          if (f.stateTimer < sp.startup + 1.5) {
-            if (sp.type === 'cableWhip') this.audio.electricShock();
-            else this.audio.beardWhip();
-            f.quote = pickQuote(f.def, 'special', sp.name);
-            f.quoteTimer = 90;
-          }
-          const hb = this.getActiveHitbox(f);
-          if (hb && rectsOverlap(hb, getHurtbox(opp)) && opp.state !== 'ko') {
-            f.attackHit = true;
-            if (sp.type === 'cableWhip') {
-              opp.shockTimer = 14;
-              this.particles.spawnElectricSparks(opp.x, opp.y - 115);
-              this.particles.spawnCallout(opp.x, opp.y - 190, '¡CHISPAZO!', '#38e8ff', 26);
-            } else {
-              this.particles.spawnBeardSparks(opp.x, opp.y - 115, f.facing);
-              this.particles.spawnCallout(opp.x, opp.y - 190, '¡BARBAZO!', '#ff6b35', 26);
-            }
-            this._applyDamage(
-              f,
-              opp,
-              hb.data.damage,
-              hb.data.chip,
-              hb.data.knockbackX,
-              hb.data.knockbackY,
-              hb.data.hitstun,
-              hb.data.blockstun,
-              hb.data.hitstop,
-              hb.data.shake,
-              false,
-              opp.x,
-              opp.y - 118
-            );
-          }
-        }
-      } else if (!f.attackHit && f.stateTimer >= sp.startup) {
-        f.attackHit = true;
-        this._spawnProjectile(f);
-        f.quote = pickQuote(f.def, 'special', sp.name);
-        f.quoteTimer = 85;
-      }
-
-      if (!f.onGround) {
-        f.vy += GRAVITY * dtScale;
-        f.y += f.vy * dtScale;
-        if (f.y >= f.floorY) {
-          f.y = f.floorY;
-          f.vy = 0;
-          f.onGround = true;
-        }
-      }
-      if (f.stateTimer >= sp.startup + sp.active + sp.recovery) {
-        f.state = f.onGround ? 'idle' : 'jump';
-        f.stateTimer = 0;
-      }
-      f.x = Math.max(STAGE_LEFT, Math.min(STAGE_RIGHT, f.x));
+      this._updateSpecialState(f, opp, dtScale);
       return;
     }
 
@@ -834,32 +794,313 @@ export class CombatEngine {
   _enterSpecial(f) {
     f.state = 'special';
     f.stateTimer = 0;
+    f.moveStep = 0;
     f.attackHit = false;
     f.hitConfirmed = false;
+    f.vx = 0;
     f.specialCooldown = f.def.special.cooldown;
     this.audio.whoosh();
   }
 
+  _updateSpecialState(f, opp, dtScale) {
+    const sp = f.def.special;
+    const id = f.def.id;
+    f.stateTimer += dtScale;
+    const t = f.stateTimer;
+
+    // Distinct per-fighter wind-up ticks, anticipation steps & release physics
+    if (id === 'facundo') {
+      if (t >= 2 && f.moveStep === 0) {
+        f.moveStep = 1;
+        this.audio.keystroke();
+        this.particles.spawnCodeBits(f.x + f.facing * 42, f.y - 122, f.facing);
+      } else if (t >= 5 && f.moveStep === 1) {
+        f.moveStep = 2;
+        this.audio.keystroke();
+        this.particles.spawnCodeBits(f.x + f.facing * 44, f.y - 120, f.facing);
+      } else if (t >= 8 && f.moveStep === 2) {
+        f.moveStep = 3;
+        this.audio.keystroke();
+        this.particles.spawnCodeBits(f.x + f.facing * 46, f.y - 118, f.facing);
+      }
+      if (t >= sp.startup && f.moveStep < 4) {
+        f.moveStep = 4;
+        f.attackHit = true;
+        f.vx = f.facing * 5.8;
+        this.particles.spawnDust(f.x - f.facing * 18, f.floorY, -f.facing, 6);
+        f.afterimages.push({ x: f.x, y: f.y, facing: f.facing, alpha: 0.45, pose: 2, color: '#38e8ff' });
+        this._spawnProjectile(f, {
+          ...sp,
+          x: f.x + f.facing * 68,
+          y: f.y - 122,
+          speed: sp.speed * 0.78,
+          accelX: 0.35 * f.facing,
+        });
+        f.quote = pickQuote(f.def, 'special', sp.name);
+        f.quoteTimer = 85;
+      }
+      if (t >= sp.startup) f.vx *= 0.82;
+    } else if (id === 'franco') {
+      if (t >= 2 && f.moveStep === 0) {
+        f.moveStep = 1;
+        this.particles.spawnDust(f.x, f.floorY, -f.facing, 5);
+      }
+      if (t >= sp.startup) {
+        if (f.moveStep < 2) {
+          f.moveStep = 2;
+          f.vx = f.facing * 4.2;
+          this.audio.beardWhip();
+          this.particles.spawnBeardSparks(f.x + f.facing * 32, f.y - 134, f.facing);
+          f.quote = pickQuote(f.def, 'special', sp.name);
+          f.quoteTimer = 90;
+        }
+        if (!f.attackHit) {
+          const hb = this.getActiveHitbox(f);
+          if (hb && rectsOverlap(hb, getHurtbox(opp)) && opp.state !== 'ko') {
+            f.attackHit = true;
+            this.particles.spawnBeardSparks(opp.x, opp.y - 115, f.facing);
+            this.particles.spawnCallout(opp.x, opp.y - 190, '¡BARBAZO!', '#ff6b35', 26);
+            this._applyDamage(
+              f,
+              opp,
+              hb.data.damage,
+              hb.data.chip,
+              hb.data.knockbackX,
+              hb.data.knockbackY,
+              hb.data.hitstun,
+              hb.data.blockstun,
+              hb.data.hitstop,
+              hb.data.shake,
+              false,
+              opp.x,
+              opp.y - 118
+            );
+          }
+        }
+        f.vx *= 0.82;
+      }
+    } else if (id === 'franquito') {
+      if (t >= 3 && f.moveStep === 0) {
+        f.moveStep = 1;
+        this.particles.spawnElectricSparks(f.x - f.facing * 18, f.y - 152);
+      }
+      if (t >= sp.startup && f.moveStep < 2) {
+        f.moveStep = 2;
+        f.attackHit = true;
+        if (f.onGround) {
+          f.vy = -5.4;
+          f.onGround = false;
+          f.vx = f.facing * 5.0;
+          this.particles.spawnDust(f.x, f.floorY, -f.facing, 6);
+        }
+        // Aim smoothly toward opponent's distance so capacitor lands reliably in play
+        const distToOpp = Math.max(150, Math.min(480, Math.abs(opp.x - f.x)));
+        const aimedSpeed = Math.max(5.5, Math.min(10.8, distToOpp / 40));
+        this._spawnProjectile(f, {
+          ...sp,
+          x: f.x + f.facing * 56,
+          y: f.y - 146,
+          speed: aimedSpeed,
+          vy: -7.6,
+          gravity: 0.35,
+        });
+        f.quote = pickQuote(f.def, 'special', sp.name);
+        f.quoteTimer = 85;
+      }
+      if (t >= sp.startup) f.vx *= 0.86;
+    } else if (id === 'chane') {
+      if (t < 6) {
+        f.vx = -f.facing * 1.4;
+      } else if (t < sp.startup) {
+        f.vx *= 0.7;
+      } else if (f.moveStep === 0) {
+        f.moveStep = 1;
+        f.attackHit = true;
+        f.vx = f.facing * 7.2;
+        this.particles.spawnDust(f.x - f.facing * 16, f.floorY, -f.facing, 7);
+        f.afterimages.push({ x: f.x, y: f.y, facing: f.facing, alpha: 0.45, pose: 3, color: '#38bdf8' });
+        this._spawnProjectile(f, {
+          ...sp,
+          x: f.x + f.facing * 66,
+          y: f.y - 128,
+          speed: 14.2,
+          vy: -0.4,
+          gravity: 0.02,
+        });
+        f.quote = pickQuote(f.def, 'special', sp.name);
+        f.quoteTimer = 85;
+      } else {
+        f.vx *= 0.82;
+      }
+    } else if (id === 'eze') {
+      if (t < 6) {
+        f.vx = -f.facing * 1.5;
+        if (t >= 2 && f.moveStep === 0) {
+          f.moveStep = 1;
+          this.particles.spawnSteamWisps(f.x + f.facing * 18, f.y - 134, 4);
+        }
+      } else if (t < sp.startup) {
+        f.vx *= 0.7;
+      } else if (f.moveStep < 2) {
+        f.moveStep = 2;
+        f.attackHit = true;
+        f.vx = f.facing * 3.0;
+        this.particles.spawnSteamWisps(f.x + f.facing * 50, f.y - 132, 5);
+        this._spawnProjectile(f, {
+          ...sp,
+          x: f.x + f.facing * 58,
+          y: f.y - 134,
+          vy: -4.2,
+          gravity: 0.16,
+        });
+        f.quote = pickQuote(f.def, 'special', sp.name);
+        f.quoteTimer = 85;
+      } else {
+        f.vx *= 0.82;
+      }
+    } else if (id === 'julito') {
+      if (t >= 3 && f.moveStep === 0) {
+        f.moveStep = 1;
+        this.particles.spawnDust(f.x, f.floorY, -f.facing, 6);
+      }
+      if (t >= sp.startup && f.moveStep < 2) {
+        f.moveStep = 2;
+        f.attackHit = true;
+        f.vx = f.facing * 6.2;
+        this.particles.spawnDust(f.x - f.facing * 16, f.floorY, -f.facing, 8);
+        this._spawnProjectile(f, {
+          ...sp,
+          x: f.x + f.facing * 54,
+          y: f.y - 158,
+          vy: -3.2,
+          gravity: 0.16,
+        });
+        f.quote = pickQuote(f.def, 'special', sp.name);
+        f.quoteTimer = 85;
+      }
+      if (t >= sp.startup) f.vx *= 0.82;
+    } else if (id === 'alfre') {
+      if (t >= 4 && f.moveStep === 0) {
+        f.moveStep = 1;
+        this.particles.spawnTrail(f.x, f.y - 110, '#ffd166', 4);
+      }
+      if (t >= sp.startup && f.moveStep < 2) {
+        f.moveStep = 2;
+        f.attackHit = true;
+        f.vx = f.facing * 3.4;
+        this.particles.spawnDust(f.x, f.floorY, -f.facing, 4);
+        this.particles.spawnPaperFlutter(f.x + f.facing * 42, f.y - 128);
+        this._spawnProjectile(f, {
+          ...sp,
+          x: f.x + f.facing * 64,
+          y: f.y - 128,
+          speed: 13.4,
+          vy: 0,
+          gravity: 0,
+        });
+        f.quote = pickQuote(f.def, 'special', sp.name);
+        f.quoteTimer = 85;
+      }
+      if (t >= sp.startup) f.vx *= 0.82;
+    } else if (id === 'luquitas') {
+      if (t >= 3 && f.moveStep === 0) {
+        f.moveStep = 1;
+        this.particles.spawnElectricSparks(f.x + f.facing * 8, f.y - 186);
+      }
+      if (t >= sp.startup) {
+        if (f.moveStep < 2) {
+          f.moveStep = 2;
+          f.vx = f.facing * 6.6;
+          this.particles.spawnDust(f.x - f.facing * 16, f.floorY, -f.facing, 6);
+          f.afterimages.push({ x: f.x, y: f.y, facing: f.facing, alpha: 0.4, pose: 2, color: '#38e8ff' });
+          this.audio.cableCrack();
+          this.audio.electricShock();
+          f.quote = pickQuote(f.def, 'special', sp.name);
+          f.quoteTimer = 90;
+        }
+        if (!f.attackHit) {
+          const hb = this.getActiveHitbox(f);
+          if (hb && rectsOverlap(hb, getHurtbox(opp)) && opp.state !== 'ko') {
+            f.attackHit = true;
+            opp.shockTimer = 14;
+            this.particles.spawnElectricSparks(opp.x, opp.y - 115);
+            this.particles.spawnCallout(opp.x, opp.y - 190, '¡CHISPAZO!', '#38e8ff', 26);
+            this._applyDamage(
+              f,
+              opp,
+              hb.data.damage,
+              hb.data.chip,
+              hb.data.knockbackX,
+              hb.data.knockbackY,
+              hb.data.hitstun,
+              hb.data.blockstun,
+              hb.data.hitstop,
+              hb.data.shake,
+              false,
+              opp.x,
+              opp.y - 118
+            );
+          }
+        }
+        f.vx *= 0.82;
+      }
+    }
+
+    // Apply horizontal lunge/friction and gravity for hopping specials (e.g. Franquito)
+    f.x += f.vx * dtScale;
+    if (!f.onGround) {
+      f.vy += GRAVITY * dtScale;
+      f.y += f.vy * dtScale;
+      if (f.y >= f.floorY) {
+        f.y = f.floorY;
+        f.vy = 0;
+        f.onGround = true;
+        this.particles.spawnDust(f.x, f.floorY, 0, 6);
+        this.audio.land();
+      }
+    }
+    if (f.stateTimer >= sp.startup + sp.active + sp.recovery) {
+      f.state = f.onGround ? 'idle' : 'jump';
+      f.stateTimer = 0;
+      f.vx = 0;
+      f.moveStep = 0;
+    }
+    f.x = Math.max(STAGE_LEFT, Math.min(STAGE_RIGHT, f.x));
+  }
+
   _updateSuperState(f, opp, dtScale) {
     f.stateTimer += dtScale;
+    const t = f.stateTimer;
     const sm = f.def.superMove;
     const id = f.def.id;
 
     if (id === 'facundo') {
-      // Full-screen retro Windows BSOD crash: ¡PANTALLAZO AZUL!
-      if (f.stateTimer >= 2 && !this.bsodOverlay) {
-        this.bsodOverlay = { timer: 48, maxTimer: 48, progress: 0, attackerSlot: f.slot };
-        this.audio.bsodCrash();
-        this.shake = 16;
+      // Rapid holographic hacking -> hop & [ENTER] slam -> BSOD takeover! (total 64)
+      if (t < 17) {
+        const stepGoal = Math.floor(t / 4) + 1;
+        if (stepGoal > f.moveStep && stepGoal <= 4) {
+          f.moveStep = stepGoal;
+          this.audio.keystroke();
+          this.particles.spawnCodeBits(f.x + f.facing * 42, f.y - 122, f.facing);
+        }
       }
-      const hitFrames = [8, 17, 26, 35];
+      if (t >= 22 && f.moveStep < 5) {
+        f.moveStep = 5;
+        this.bsodOverlay = { timer: 40, maxTimer: 40, progress: 0, attackerSlot: f.slot };
+        this.audio.bsodCrash();
+        this.particles.spawnGroundCracks(f.x + f.facing * 40, f.floorY, '#38e8ff');
+        this.shake = 18;
+        this.flashScreen = 10;
+      }
+      const hitFrames = [28, 36, 44, 52];
       const msgs = ['¡SEGFAULT!', '¡NULL POINTER!', '¡404 HP NOT FOUND!', '¡FATAL ERROR!'];
-      if (f.superHitsDone < hitFrames.length && f.stateTimer >= hitFrames[f.superHitsDone]) {
+      if (f.superHitsDone < hitFrames.length && t >= hitFrames[f.superHitsDone]) {
         const idx = f.superHitsDone++;
         const isFinal = f.superHitsDone === hitFrames.length;
         this.shake = isFinal ? 22 : 10;
         this.flashScreen = isFinal ? 12 : 4;
         if (opp.state !== 'ko') {
+          opp.glitchTimer = isFinal ? 26 : 16;
           this.particles.spawnElectricSparks(opp.x, opp.y - 110);
           this.particles.spawnCallout(opp.x, opp.y - 195, msgs[idx], idx % 2 === 0 ? '#38e8ff' : '#ffffff', 25);
           this._applyDamage(
@@ -879,25 +1120,33 @@ export class CombatEngine {
           );
         }
       }
-      if (f.stateTimer >= 48) {
+      if (t >= 64) {
         f.state = 'idle';
+        f.y = f.floorY;
+        f.vy = 0;
+        f.onGround = true;
+        f.vx = 0;
         f.superActive = false;
       }
     } else if (id === 'franco') {
-      // Franco takes a huge vape puff and exhales a realistic billowing slowing vapor cloud!
-      if (f.stateTimer < 2) {
+      // Deep inhale -> pressure hold -> violent lung-busting exhale recoil! (total 58)
+      if (t >= 1 && f.moveStep === 0) {
+        f.moveStep = 1;
         this.audio.vapePuff();
       }
-      if (f.stateTimer < 16 && Math.floor(f.stateTimer) % 3 === 0) {
-        this.particles.spawnVapePuffs(f.x + f.facing * 26, f.y - 138);
+      if (t >= 14 && t < 27 && Math.floor(t) % 3 === 0) {
+        this.particles.spawnVapePuffs(f.x + f.facing * 24, f.y - 140);
       }
-      if (f.stateTimer >= 16 && !f.attackHit) {
+      if (t >= 28 && f.moveStep < 2) {
+        f.moveStep = 2;
         f.attackHit = true;
+        f.vx = -f.facing * 3.8;
+        this.particles.spawnDust(f.x, f.floorY, -f.facing, 6);
         this._spawnProjectile(f, {
           projectileKind: 'vapeCloud',
-          x: f.x + f.facing * 42,
+          x: f.x + f.facing * 46,
           y: f.y - 140,
-          speed: 9.6,
+          speed: 10.2,
           damage: Math.round(sm.damage / 4.2),
           chip: 18,
           color: sm.color,
@@ -906,35 +1155,252 @@ export class CombatEngine {
         });
         this.particles.spawnVapePuffs(f.x + f.facing * 62, f.y - 130);
         this.particles.spawnCallout(f.x + f.facing * 60, f.y - 205, '¡COF COF! LENTO', '#e2e8f0', 24);
-        this.shake = 12;
+        this.shake = 14;
       }
-      if (f.stateTimer >= 44) {
+      if (t >= 28 && t < 49) {
+        f.x += f.vx * dtScale;
+        f.vx *= 0.84;
+      }
+      if (t >= 58) {
         f.state = 'idle';
+        f.y = f.floorY;
+        f.vy = 0;
+        f.onGround = true;
+        f.vx = 0;
+        f.superActive = false;
+      }
+    } else if (id === 'franquito') {
+      // Crouch -> acrobatic leap -> mid-air capacitor bombardment -> soft landing (total 54)
+      if (t >= 5 && f.moveStep === 0) {
+        f.moveStep = 1;
+        f.onGround = false;
+        this.audio.jump();
+        this.particles.spawnDust(f.x, f.floorY, 0, 8);
+      }
+      if (t >= 5 && t < 46) {
+        if (t < 12) {
+          const u = (t - 5) / 7;
+          f.y = f.floorY - Math.sin(u * Math.PI * 0.5) * 158;
+          f.x -= f.facing * 2.2 * dtScale;
+        } else if (t < 40) {
+          f.y = f.floorY - 158 + Math.sin((t - 12) * 0.25) * 8;
+        } else {
+          const u = (t - 40) / 6;
+          f.y = f.floorY - 158 * (1 - u * u);
+        }
+        if (Math.floor(t) % 3 === 0) {
+          f.afterimages.push({ x: f.x, y: f.y, facing: f.facing, alpha: 0.38, pose: 4, color: '#ffd166' });
+        }
+      }
+      const tossFrames = [12, 18, 24, 30, 36];
+      const offsets = [-110, -40, 25, 95, 165];
+      if (f.superHitsDone < tossFrames.length && t >= tossFrames[f.superHitsDone]) {
+        const idx = f.superHitsDone++;
+        const hx = f.x + f.facing * 42;
+        const hy = f.y - 122;
+        const baseDist = Math.max(120, Math.min(540, Math.abs(opp.x - hx)));
+        const targetDist = Math.max(70, baseDist + offsets[idx]);
+        const speed = Math.max(2.6, Math.min(13.5, targetDist / 45));
+        this.particles.spawnElectricSparks(hx, hy);
+        f.x -= f.facing * 3.5;
+        this._spawnProjectile(f, {
+          projectileKind: 'capacitor',
+          x: hx,
+          y: hy,
+          speed,
+          vy: -3.0 - (idx % 2) * 1.0,
+          gravity: 0.38,
+          damage: 78,
+          chip: 16,
+          color: idx % 2 === 0 ? '#38e8ff' : '#ffd166',
+          accent: '#ffffff',
+          label: '4700µF',
+          isSuper: true,
+        });
+      }
+      if (t >= 46 && f.moveStep < 2) {
+        f.moveStep = 2;
+        f.y = f.floorY;
+        f.onGround = true;
+        this.audio.land();
+        this.particles.spawnDust(f.x, f.floorY, 0, 10);
+      }
+      if (t >= 54) {
+        f.state = 'idle';
+        f.y = f.floorY;
+        f.vy = 0;
+        f.onGround = true;
+        f.vx = 0;
+        f.superActive = false;
+      }
+    } else if (id === 'chane') {
+      // Power crouch -> somersault homing rise -> steep meteor dive -> crater slam! (total 54)
+      if (t >= 2 && f.moveStep === 0) {
+        f.moveStep = 1;
+        this.particles.spawnDust(f.x, f.floorY, 0, 8);
+      }
+      if (t >= 9 && t < 25) {
+        f.onGround = false;
+        const dx = opp.x - f.x;
+        f.x += Math.sign(dx) * Math.min(Math.abs(dx) * 0.16, 16) * dtScale;
+        const u = (t - 9) / 16;
+        f.y = f.floorY - Math.sin(u * Math.PI * 0.5) * 255;
+        f.afterimages.push({ x: f.x, y: f.y, facing: f.facing, alpha: 0.5, pose: 4, color: sm.color });
+      } else if (t >= 25 && t < 31) {
+        const u = (t - 25) / 6;
+        f.y = f.floorY - 255 * (1 - u * u);
+        this.particles.spawnTrail(f.x, f.y - 105, '#38e8ff', 2);
+      }
+      if (t >= 31 && f.moveStep < 2) {
+        f.moveStep = 2;
+        f.y = f.floorY;
+        f.onGround = true;
+        f.superSlamX = f.x;
+        this.shake = 24;
+        this.flashScreen = 10;
+        this.audio.macSlam();
+        this.particles.spawnGroundCracks(f.x + f.facing * 40, f.floorY, '#38e8ff');
+        this.particles.spawnKeycapBurst(f.x + f.facing * 40, f.floorY - 28);
+        this.particles.spawnCallout(f.x, f.floorY - 175, '¡KERNEL PANIC!', '#38e8ff', 26);
+        if (Math.abs(opp.x - f.x) >= 285) {
+          this.attackHit = true;
+          this._spawnProjectile(f, {
+            projectileKind: 'macbook',
+            speed: 17,
+            damage: Math.round(sm.damage * 0.65),
+            chip: 24,
+            color: sm.color,
+            accent: sm.accent,
+            isSuper: true,
+          });
+        }
+      }
+      const slamHits = [31, 36, 41];
+      if (!this.attackHit && f.moveStep === 2 && f.superHitsDone < slamHits.length && t >= slamHits[f.superHitsDone]) {
+        f.superHitsDone++;
+        const isFinal = f.superHitsDone === slamHits.length;
+        if (Math.abs(opp.x - f.x) < 285 && opp.state !== 'ko') {
+          this._applyDamage(
+            f,
+            opp,
+            Math.round(sm.damage / slamHits.length),
+            16,
+            isFinal ? 13 : 3.5,
+            isFinal ? -10 : -2,
+            isFinal ? 32 : 16,
+            14,
+            isFinal ? 10 : 4,
+            isFinal ? 20 : 10,
+            true,
+            opp.x,
+            opp.y - 100
+          );
+        }
+      }
+      if (t >= 54) {
+        f.state = 'idle';
+        f.y = f.floorY;
+        f.vy = 0;
+        f.onGround = true;
+        f.vx = 0;
+        f.superActive = false;
+      }
+    } else if (id === 'eze') {
+      // Quick power-sip -> 3 staggered mate throws -> deep lunge Contigo tsunami (total 56)
+      if (t >= 4 && f.moveStep === 0) {
+        f.moveStep = 1;
+        f.hp = Math.min(f.maxHp, f.hp + 75);
+        this.particles.spawnHealSparkles(f.x, f.y - 110);
+        this.particles.spawnSteamWisps(f.x + f.facing * 20, f.y - 138, 6);
+        this.audio.slurpHeal();
+        this.particles.spawnCallout(f.x, f.y - 200, '+75 HP ¡CEBANDO!', '#4ade80', 22);
+      }
+      const mateFrames = [14, 20, 26];
+      const mateSpeeds = [11.5, 13.8, 16.0];
+      const mateVys = [-3.8, -6.2, -8.5];
+      if (f.superHitsDone < mateFrames.length && t >= mateFrames[f.superHitsDone]) {
+        const idx = f.superHitsDone++;
+        f.x = Math.max(STAGE_LEFT, Math.min(STAGE_RIGHT, f.x + f.facing * 14));
+        this.particles.spawnSteamWisps(f.x + f.facing * 42, f.y - 130, 4);
+        this._spawnProjectile(f, {
+          projectileKind: 'mate',
+          x: f.x + f.facing * 52,
+          y: f.y - 134,
+          speed: mateSpeeds[idx],
+          vy: mateVys[idx],
+          gravity: 0.22,
+          damage: 38,
+          chip: 10,
+          color: '#4ade80',
+          accent: '#a7f3d0',
+          isSuper: false,
+        });
+      }
+      if (t >= 33 && f.moveStep < 2) {
+        f.moveStep = 2;
+        f.attackHit = true;
+        f.vx = f.facing * 5.0;
+        this.particles.spawnDust(f.x, f.floorY, -f.facing, 7);
+        this.particles.spawnSteamWisps(f.x + f.facing * 70, f.y - 110, 10);
+        this._spawnProjectile(f, {
+          projectileKind: 'tsunami',
+          speed: 14.2,
+          damage: 78,
+          maxHits: 3,
+          chip: 24,
+          color: sm.color,
+          accent: sm.accent,
+          label: '85°C',
+          isSuper: true,
+        });
+        this.shake = 18;
+      }
+      if (t >= 33 && t < 47) {
+        f.x += f.vx * dtScale;
+        f.vx *= 0.84;
+      }
+      if (t >= 56) {
+        f.state = 'idle';
+        f.y = f.floorY;
+        f.vy = 0;
+        f.onGround = true;
+        f.vx = 0;
         f.superActive = false;
       }
     } else if (id === 'julito') {
-      // Julito revs a red gas lawnmower and runs over the rival spraying grass!
-      if (f.stateTimer < 2) {
-        this.audio.mowerRoar();
+      // Crouch grip -> pull starter cord (piola) -> ignition -> sprint charge -> skid brake (total 64)
+      if (t >= 5 && f.moveStep === 0) {
+        f.moveStep = 1;
+        this.audio.cordPull();
       }
-      if (f.stateTimer >= 5 && f.stateTimer < 46) {
-        f.x += f.facing * 17.5 * dtScale;
-        if (Math.floor(f.stateTimer) % 2 === 0) {
+      if (t >= 12 && f.moveStep < 2) {
+        f.moveStep = 2;
+        this.audio.mowerRoar();
+        this.particles.spawnExhaustPuffs(f.x + f.facing * 74, f.floorY - 68, f.facing);
+        this.shake = 10;
+        this.particles.spawnCallout(f.x + f.facing * 42, f.y - 195, '¡ARRANCÓ!', '#ffd166', 24);
+      }
+      if (t >= 17 && t < 51) {
+        f.x += f.facing * 16.5 * dtScale;
+        if (Math.floor(t) % 2 === 0) {
           this.particles.spawnGrassSpray(f.x + f.facing * 52, f.floorY - 6, f.facing);
           f.afterimages.push({
             x: f.x,
             y: f.y,
             facing: f.facing,
-            alpha: 0.4,
+            alpha: 0.38,
             pose: 1,
             color: '#ef4444',
           });
         }
-        const hitGap = 8;
+        if (Math.floor(t) % 5 === 0) {
+          this.particles.spawnExhaustPuffs(f.x + f.facing * 74, f.floorY - 68, f.facing);
+        }
+        const hitGap = 6;
         if (
-          Math.abs(opp.x - f.x) < 165 &&
+          Math.abs(opp.x - f.x) < 170 &&
           f.superHitsDone < sm.hits &&
-          f.stateTimer >= 6 + f.superHitsDone * hitGap &&
+          t >= 18 + f.superHitsDone * hitGap &&
           opp.state !== 'ko'
         ) {
           f.superHitsDone++;
@@ -958,20 +1424,39 @@ export class CombatEngine {
             opp.y - 90
           );
         }
+      } else if (t >= 51 && t < 64) {
+        f.x += f.facing * Math.max(0, (64 - t) * 0.45) * dtScale;
+        if (t >= 52 && f.moveStep < 3) {
+          f.moveStep = 3;
+          this.particles.spawnDust(f.x + f.facing * 32, f.floorY, f.facing, 7);
+          this.particles.spawnGrassSpray(f.x + f.facing * 50, f.floorY - 6, f.facing);
+        } else if (t >= 56 && f.moveStep < 4) {
+          f.moveStep = 4;
+          this.particles.spawnDust(f.x + f.facing * 20, f.floorY, f.facing, 6);
+        }
       }
-      if (f.stateTimer >= 48) {
+      if (t >= 64) {
         f.state = 'idle';
+        f.y = f.floorY;
+        f.vy = 0;
+        f.onGround = true;
+        f.vx = 0;
         f.superActive = false;
       }
     } else if (id === 'alfre') {
-      // Boss Paper Storm: raining & flying stacks of urgent work documents!
-      const spawnInterval = 4;
-      if (f.superHitsDone < 10 && f.stateTimer >= 4 + f.superHitsDone * spawnInterval) {
+      // Boss levitation -> red stamp slam -> rhythmic paper & folder storm -> descend (total 62)
+      if (t >= 13 && f.moveStep === 0) {
+        f.moveStep = 1;
+        this.audio.stampSlam();
+        this.shake = 14;
+        this.flashScreen = 6;
+        this.particles.spawnCallout(f.x, f.y - 210, '¡PARA AYER!', '#ffd166', 28);
+        this.particles.spawnPaperFlutter(f.x, f.y - 140);
+      }
+      const spawnInterval = 3.2;
+      if (t >= 18 && f.superHitsDone < 10 && t >= 18 + f.superHitsDone * spawnInterval) {
         const idx = f.superHitsDone++;
         const fromSky = idx % 2 === 1;
-        if (idx === 0) {
-          this.particles.spawnCallout(f.x, f.y - 210, '¡PARA AYER!', '#ffd166', 28);
-        }
         if (fromSky) {
           const dropX = Math.max(120, Math.min(1160, opp.x + (Math.random() - 0.5) * 260));
           this._spawnProjectile(f, {
@@ -981,20 +1466,22 @@ export class CombatEngine {
             vx: f.facing * (2.5 + Math.random() * 2.5),
             vy: 6.5 + Math.random() * 3.0,
             gravity: 0.16,
-            damage: 46,
-            chip: 10,
+            damage: 34,
+            chip: 8,
             color: '#ffd166',
             accent: '#ef4444',
             isSuper: true,
           });
         } else {
           this._spawnProjectile(f, {
-            projectileKind: 'workPaper',
-            speed: 11.5 + Math.random() * 4.5,
-            vy: -2.0 + Math.random() * 2.6,
-            gravity: 0.08,
-            damage: 50,
-            chip: 12,
+            projectileKind: idx % 4 === 0 ? 'folder' : 'workPaper',
+            x: f.x + f.facing * 58,
+            y: f.y - 134,
+            speed: 12.2 + Math.random() * 4.0,
+            vy: -1.6 + Math.random() * 2.2,
+            gravity: 0.06,
+            damage: 36,
+            chip: 9,
             color: '#ffd166',
             accent: '#ef4444',
             isSuper: true,
@@ -1002,191 +1489,87 @@ export class CombatEngine {
         }
         this.particles.spawnPaperFlutter(f.x + f.facing * 45, f.y - 120);
       }
-      if (f.stateTimer >= 48) {
+      if (t >= 62) {
         f.state = 'idle';
+        f.y = f.floorY;
+        f.vy = 0;
+        f.onGround = true;
+        f.vx = 0;
         f.superActive = false;
       }
     } else if (id === 'luquitas') {
-      // 220V Floor Cables: TWO bare cables erupt straight out of the floor under the rival & fry them!
-      if (f.stateTimer < 2) {
+      // Overhead leap -> plunge cables into floor -> ground bolt surge -> twin eruption! (total 66)
+      if (t >= 1 && f.moveStep === 0) {
+        f.moveStep = 1;
+        this.audio.jump();
+        f.superOriginX = f.x;
         f.superTargetX = Math.max(160, Math.min(1120, opp.x));
+      }
+      if (t >= 12 && f.moveStep < 2) {
+        f.moveStep = 2;
+        this.audio.cableCrack();
+        this.audio.electricShock();
+        this.particles.spawnGroundCracks(f.x + f.facing * 26, f.floorY, '#38e8ff');
+        this.particles.spawnElectricSparks(f.x + f.facing * 26, f.floorY - 12);
+        this.shake = 14;
+        f.superOriginX = f.x + f.facing * 26;
+        f.superTargetX = Math.max(160, Math.min(1120, opp.x));
+      }
+      if (t >= 13 && t < 22) {
+        const u = (t - 13) / 9;
+        const bx = f.superOriginX + (f.superTargetX - f.superOriginX) * u;
+        if (Math.floor(t) % 2 === 0) {
+          this.particles.spawnElectricSparks(bx, f.floorY - 10);
+        }
+      }
+      if (t >= 22 && f.moveStep < 3) {
+        f.moveStep = 3;
+        this.particles.spawnGroundCracks(f.superTargetX, f.floorY, '#fde047');
         this.particles.spawnCallout(f.superTargetX, f.floorY - 220, '¡220V DEL PISO!', '#fde047', 28);
+        this.shake = 16;
       }
-      if (f.stateTimer >= 6 && f.stateTimer < 46) {
-        const hitGap = 7;
-        if (f.superHitsDone < sm.hits && f.stateTimer >= 8 + f.superHitsDone * hitGap) {
-          f.superHitsDone++;
-          this.audio.electricShock();
-          this.particles.spawnElectricSparks(f.superTargetX, f.floorY - 95);
-          this.shake = Math.max(this.shake, 11);
-          const inTrap = Math.abs(opp.x - f.superTargetX) < 135 && opp.state !== 'ko';
-          if (inTrap) {
-            const isFinal = f.superHitsDone === sm.hits;
-            opp.shockTimer = isFinal ? 22 : 14;
-            this._applyDamage(
-              f,
-              opp,
-              Math.round(sm.damage / sm.hits),
-              16,
-              isFinal ? 12 : 1.5,
-              isFinal ? -10 : 0,
-              isFinal ? 30 : 18,
-              12,
-              isFinal ? 10 : 3,
-              isFinal ? 20 : 9,
-              true,
-              opp.x,
-              opp.y - 110
-            );
-          }
-        }
-      }
-      if (f.stateTimer >= 48) {
-        f.state = 'idle';
-        f.superActive = false;
-      }
-    } else if (id === 'franquito') {
-      // Rain of 5 exploding electrolytic capacitors across the arena!
-      const tossFrames = [4, 11, 18, 25, 32];
-      const speeds = [6.5, 9.8, 12.6, 15.2, 18.0];
-      if (
-        f.superHitsDone < tossFrames.length &&
-        f.stateTimer >= tossFrames[f.superHitsDone]
-      ) {
-        const idx = f.superHitsDone++;
-        this._spawnProjectile(f, {
-          projectileKind: 'capacitor',
-          speed: speeds[idx],
-          vy: -10.5 - (idx % 2) * 1.8,
-          gravity: 0.36,
-          damage: 78,
-          chip: 16,
-          color: idx % 2 === 0 ? '#38e8ff' : '#ffd166',
-          accent: '#ffffff',
-          label: '4700µF',
-          isSuper: true,
-        });
-      }
-      if (f.stateTimer >= 44) {
-        f.state = 'idle';
-        f.superActive = false;
-      }
-    } else if (id === 'eze') {
-      // Quick heal sip + barrage of steaming mates & boiling water tsunami!
-      if (f.stateTimer >= 4 && !f.attackHit) {
-        f.attackHit = true;
-        f.hp = Math.min(f.maxHp, f.hp + 75);
-        this.particles.spawnHealSparkles(f.x, f.y - 110);
-        this.audio.slurpHeal();
-        this._spawnProjectile(f, {
-          projectileKind: 'tsunami',
-          speed: 13.5,
-          damage: Math.round(sm.damage / 2.4),
-          chip: 24,
-          color: sm.color,
-          accent: sm.accent,
-          label: '85°C',
-          isSuper: true,
-        });
-        [0, 1, 2].forEach((k) => {
-          this._spawnProjectile(f, {
-            projectileKind: 'mate',
-            speed: 10.5 + k * 3.4,
-            vy: -6.5 - k * 1.6,
-            gravity: 0.24,
-            damage: 58,
-            chip: 12,
-            color: '#4ade80',
-            accent: '#a7f3d0',
-            isSuper: false,
-          });
-        });
-        this.shake = 18;
-      }
-      if (f.stateTimer >= 42) {
-        f.state = 'idle';
-        f.superActive = false;
-      }
-    } else if (id === 'chane') {
-      // Giant glowing Mac Studio soaring slam!
-      if (f.stateTimer < 20) {
-        const dx = opp.x - f.x;
-        f.x += Math.sign(dx) * Math.min(Math.abs(dx) * 0.16, 18) * dtScale;
-        f.y = f.floorY - Math.sin((f.stateTimer / 20) * Math.PI) * 235;
-        f.afterimages.push({ x: f.x, y: f.y, facing: f.facing, alpha: 0.55, pose: 3, color: sm.color });
-      } else if (!f.attackHit) {
-        f.attackHit = true;
-        f.y = f.floorY;
-        f.onGround = true;
-        this.shake = 22;
-        this.audio.macClang();
-        this.particles.spawnCapacitorExplosion(f.x + f.facing * 52, f.floorY - 48);
-        this.particles.spawnCallout(f.x, f.floorY - 175, '¡KERNEL PANIC!', '#38e8ff', 26);
-        if (Math.abs(opp.x - f.x) < 275 && opp.state !== 'ko') {
-          this._applyDamage(f, opp, sm.damage, 42, 12, -10, 32, 16, 10, 20, true, opp.x, opp.y - 100);
-        } else {
-          this._spawnProjectile(f, {
-            projectileKind: 'macbook',
-            speed: 17,
-            damage: Math.round(sm.damage * 0.65),
-            chip: 24,
-            color: sm.color,
-            accent: sm.accent,
-            isSuper: true,
-          });
-        }
-      }
-      if (f.stateTimer >= 44) {
-        f.y = f.floorY;
-        f.state = 'idle';
-        f.superActive = false;
-      }
-    } else {
-      // High-speed dash barrage (Facundo)
-      if (f.stateTimer < 38) {
-        const dist = opp.x - f.x;
-        const speed = 19;
-        f.facing = dist >= 0 ? 1 : -1;
-        f.x += f.facing * speed * dtScale;
-        f.afterimages.push({
-          x: f.x,
-          y: f.y,
-          facing: f.facing,
-          alpha: 0.55,
-          pose: f.superHitsDone % 2 === 0 ? 2 : 3,
-          color: sm.color,
-        });
-        this.particles.spawnTrail(f.x, f.y - 105, sm.color, 2);
-
-        const hitInterval = Math.floor(34 / sm.hits);
-        if (
-          Math.abs(opp.x - f.x) < 160 &&
-          f.superHitsDone < sm.hits &&
-          f.stateTimer >= f.superHitsDone * hitInterval &&
-          opp.state !== 'ko'
-        ) {
-          f.superHitsDone++;
-          const isFinal = f.superHitsDone === sm.hits;
+      const hitFrames = [23, 30, 37, 44, 51];
+      if (f.superHitsDone < hitFrames.length && t >= hitFrames[f.superHitsDone]) {
+        f.superHitsDone++;
+        this.audio.electricShock();
+        this.particles.spawnElectricSparks(f.superTargetX, f.floorY - 95);
+        this.shake = Math.max(this.shake, 11);
+        const inTrap = Math.abs(opp.x - f.superTargetX) < 140 && opp.state !== 'ko';
+        if (inTrap) {
+          const isFinal = f.superHitsDone === hitFrames.length;
+          opp.shockTimer = isFinal ? 22 : 14;
           this._applyDamage(
             f,
             opp,
             Math.round(sm.damage / sm.hits),
+            16,
+            isFinal ? 12 : 1.5,
+            isFinal ? -10 : 0,
+            isFinal ? 30 : 18,
             12,
-            isFinal ? 13 : 4,
-            isFinal ? -9 : 0,
-            isFinal ? 28 : 16,
-            10,
             isFinal ? 10 : 3,
-            isFinal ? 18 : 7,
+            isFinal ? 20 : 9,
             true,
             opp.x,
-            opp.y - 110 + (Math.random() - 0.5) * 45
+            opp.y - 110
           );
         }
-      } else {
+      }
+      if (t >= 66) {
         f.state = 'idle';
+        f.y = f.floorY;
+        f.vy = 0;
+        f.onGround = true;
+        f.vx = 0;
         f.superActive = false;
       }
+    } else {
+      f.state = 'idle';
+      f.y = f.floorY;
+      f.vy = 0;
+      f.onGround = true;
+      f.vx = 0;
+      f.superActive = false;
     }
     f.x = Math.max(STAGE_LEFT, Math.min(STAGE_RIGHT, f.x));
   }
@@ -1195,6 +1578,10 @@ export class CombatEngine {
     const fighters = [f1, f2];
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
+      if (p.accelX) {
+        p.vx += p.accelX * dtScale;
+        if (Math.abs(p.vx) > 22) p.vx = Math.sign(p.vx) * 22;
+      }
       p.x += p.vx * dtScale;
       p.y += p.vy * dtScale;
       p.vy += p.gravity * dtScale;
@@ -1216,7 +1603,7 @@ export class CombatEngine {
       const attacker = fighters[p.ownerSlot];
       const defender = fighters[1 - p.ownerSlot];
 
-      // Electrolytic capacitor explodes on floor contact or fuse end!
+      // Ensure explosive capacitor hits cleanly on proximity or fuse end
       if (p.explosive && (p.y >= p.floorY - 18 || p.life <= 0)) {
         p.y = Math.min(p.y, p.floorY - 18);
         this._explodeCapacitor(p, attacker, defender);
@@ -1230,9 +1617,16 @@ export class CombatEngine {
         this.particles.spawnDust(p.x, p.floorY, 0, 3);
       }
 
-      if (Math.random() < (p.kind === 'vapeCloud' ? 0.45 : 0.72)) {
-        if (p.kind === 'vapeCloud') this.particles.spawnVapePuffs(p.x, p.y);
-        else this.particles.spawnTrail(p.x, p.y, p.color, 1);
+      if (p.kind === 'vapeCloud') {
+        if (Math.random() < 0.45) this.particles.spawnVapePuffs(p.x, p.y);
+      } else if (p.kind === 'mate') {
+        if (Math.random() < 0.45) this.particles.spawnSteamWisps(p.x, p.y - 6, 1);
+      } else if (p.kind === 'folder') {
+        if (Math.random() < 0.25) this.particles.spawnTrail(p.x, p.y, '#f8fafc', 1);
+      } else if (p.kind === 'capacitor' && p.life < 26) {
+        if (Math.random() < 0.65) this.particles.spawnElectricSparks(p.x, p.y);
+      } else if (Math.random() < 0.72) {
+        this.particles.spawnTrail(p.x, p.y, p.color, 1);
       }
 
       const pRect = { x: p.x - p.w / 2, y: p.y - p.h / 2, w: p.w, h: p.h };
@@ -1247,17 +1641,18 @@ export class CombatEngine {
           this.projectiles.splice(i, 1);
           continue;
         }
+        const isPaperStorm = p.kind === 'workPaper' || (p.kind === 'folder' && p.isSuper);
         const hitLanded = this._applyDamage(
           attacker,
           defender,
           p.damage,
           p.chip,
-          p.knockXOverride ?? (p.isSuper ? 12 : 7),
-          p.isSuper ? -7 : 0,
-          p.isSuper ? 26 : 18,
+          p.knockXOverride ?? (p.isSuper ? (isPaperStorm ? 5.5 : 12) : 7),
+          p.isSuper ? (isPaperStorm ? -2 : -7) : 0,
+          p.isSuper ? (isPaperStorm ? 16 : 26) : 18,
           12,
-          p.isSuper ? 8 : 5,
-          p.isSuper ? 15 : 8,
+          isPaperStorm ? 3 : p.isSuper ? 8 : 5,
+          isPaperStorm ? 6 : p.isSuper ? 15 : 8,
           true,
           p.x,
           p.y
@@ -1272,7 +1667,11 @@ export class CombatEngine {
           this.audio.paperWhoosh();
         }
         if (p.multiHit) {
-          p.hitCooldown = p.kind === 'vapeCloud' ? 22 : 14;
+          p.hitsLanded = (p.hitsLanded || 0) + 1;
+          p.hitCooldown = p.kind === 'vapeCloud' ? 22 : p.kind === 'tsunami' ? 18 : 14;
+          if (p.hitsLanded >= p.maxHits) {
+            p.hitDone = true;
+          }
         } else {
           p.hitDone = true;
           p.life = 0;

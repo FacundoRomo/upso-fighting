@@ -289,8 +289,8 @@ export class FightScreen {
     }
 
     // Shadows & reflections first
-    renderer.drawFighterShadowAndReflection(this.f1, this.stage);
-    renderer.drawFighterShadowAndReflection(this.f2, this.stage);
+    renderer.drawFighterShadowAndReflection(this.f1, this.stage, time);
+    renderer.drawFighterShadowAndReflection(this.f2, this.stage, time);
 
     // Draw attacking fighter on top
     const drawOrder = this.f1.isAttacking() ? [this.f2, this.f1] : [this.f1, this.f2];

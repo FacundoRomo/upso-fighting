@@ -295,6 +295,110 @@ export class ParticleSystem {
     }
   }
 
+  spawnCodeBits(x, y, dir = 1) {
+    for (let i = 0; i < 8; i++) {
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 20,
+        y: y + (Math.random() - 0.5) * 18,
+        vx: dir * (1.8 + Math.random() * 4.5),
+        vy: -1.6 - Math.random() * 3.0,
+        life: 16 + Math.floor(Math.random() * 12),
+        maxLife: 28,
+        size: i % 3 === 0 ? 5 : 4,
+        color: i % 3 === 0 ? '#ffffff' : '#38e8ff',
+        gravity: 0.06,
+        shape: 'square',
+      });
+    }
+  }
+
+  spawnSteamWisps(x, y, count = 5) {
+    for (let i = 0; i < count; i++) {
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 22,
+        y: y + (Math.random() - 0.5) * 10,
+        vx: (Math.random() - 0.5) * 0.9,
+        vy: -1.2 - Math.random() * 1.4,
+        life: 26 + Math.floor(Math.random() * 16),
+        maxLife: 42,
+        size: 8 + Math.random() * 6,
+        grow: 0.28 + Math.random() * 0.22,
+        color: '238, 248, 246',
+        gravity: -0.02,
+        shape: 'smoke',
+      });
+    }
+  }
+
+  spawnKeycapBurst(x, y) {
+    const colors = ['#1e293b', '#334155', '#f8fafc', '#38e8ff'];
+    for (let i = 0; i < 16; i++) {
+      const ang = -Math.PI * (0.12 + Math.random() * 0.76);
+      const spd = 4.5 + Math.random() * 9.5;
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 32,
+        y: y + (Math.random() - 0.5) * 14,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 2.2,
+        life: 28 + Math.floor(Math.random() * 18),
+        maxLife: 46,
+        size: i % 4 === 3 ? 5 : 7 + Math.random() * 3,
+        color: colors[i % colors.length],
+        gravity: 0.32,
+        shape: 'square',
+      });
+    }
+  }
+
+  spawnGroundCracks(x, y, color = '#94a3b8') {
+    for (let i = 0; i < 14; i++) {
+      const isSpark = i % 3 === 0;
+      const spread = (Math.random() - 0.5) * 12;
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 44,
+        y: y - 4,
+        vx: spread,
+        vy: -4.2 - Math.random() * 6.5,
+        life: isSpark ? 18 + Math.floor(Math.random() * 10) : 26 + Math.floor(Math.random() * 14),
+        maxLife: 40,
+        size: isSpark ? 5 + Math.random() * 3 : 6 + Math.random() * 5,
+        color: isSpark ? color : i % 2 === 0 ? '#1e293b' : '#475569',
+        gravity: 0.34,
+        shape: 'square',
+      });
+    }
+    this.particles.push({
+      x,
+      y: y - 2,
+      vx: 0,
+      vy: 0,
+      life: 16,
+      maxLife: 16,
+      size: 112,
+      color,
+      gravity: 0,
+      shape: 'ring',
+    });
+  }
+
+  spawnExhaustPuffs(x, y, dir = 1) {
+    for (let i = 0; i < 4; i++) {
+      this.particles.push({
+        x: x + (Math.random() - 0.5) * 14,
+        y: y + (Math.random() - 0.5) * 10,
+        vx: -dir * (1.4 + Math.random() * 2.2) + (Math.random() - 0.5) * 0.8,
+        vy: -1.4 - Math.random() * 1.8,
+        life: 24 + Math.floor(Math.random() * 16),
+        maxLife: 40,
+        size: 9 + Math.random() * 8,
+        grow: 0.45 + Math.random() * 0.3,
+        color: '90, 96, 112',
+        gravity: -0.025,
+        shape: 'smoke',
+      });
+    }
+  }
+
   spawnCallout(x, y, text, color = '#ffd166', size = 24) {
     this.floatingTexts.push({
       x,

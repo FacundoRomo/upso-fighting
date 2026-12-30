@@ -240,6 +240,41 @@ class SoundEngine {
     this._tone(74, 48, 0.48, 'triangle', 0.3, 0.22);
   }
 
+  keystroke() {
+    // Crisp mechanical keyboard click
+    this._noise(0.025, 4200, 0.14);
+    this._tone(1400, 900, 0.03, 'square', 0.08);
+  }
+
+  cordPull() {
+    // Ratcheting mower starter cord yank (piola)
+    for (let i = 0; i < 3; i++) {
+      this._tone(240 + i * 95, 360 + i * 110, 0.055, 'square', 0.14, i * 0.055);
+    }
+    this._noise(0.18, 2200, 0.2, 0.01);
+  }
+
+  stampSlam() {
+    // Heavy authoritative desk stamp thud
+    this._tone(140, 45, 0.22, 'triangle', 0.38, 0);
+    this._noise(0.12, 950, 0.32, 0);
+    this._tone(520, 390, 0.14, 'square', 0.16, 0.02);
+  }
+
+  cableCrack() {
+    // Sharp high-voltage whip snap
+    this._noise(0.09, 3600, 0.32, 0);
+    this._tone(900, 1800, 0.12, 'sawtooth', 0.24, 0.01);
+    this._tone(320, 140, 0.08, 'square', 0.16, 0.03);
+  }
+
+  macSlam() {
+    // Deep metallic bass crater slam
+    this._tone(130, 32, 0.42, 'sawtooth', 0.44, 0);
+    this._tone(1200, 520, 0.22, 'triangle', 0.26, 0.01);
+    this._noise(0.28, 720, 0.4, 0);
+  }
+
   startBgm(mode) {
     this.bgmMode = mode;
     if (this.bgmTimer) {
